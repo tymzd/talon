@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"golang.org/x/oauth2"
 	_ "modernc.org/sqlite"
 )
 
@@ -120,4 +121,38 @@ func MarkLastSynced(db *sql.DB, lastSynced time.Time) error {
 		return fmt.Errorf("failed to mark last synced: %w", err)
 	}
 	return nil
+}
+
+func SaveOAuthToken(db *sql.DB, provider string, tok *oauth2.Token) error {
+	_, err := db.Exec(`
+		INSERT INTO oauth_tokens (provider, access_token, refresh_token, token_type, expiry_timestamp)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (provider) DO UPDATE SET
+			access_token = excluded.access_token,
+			refresh_token = excluded.refresh_token,
+			token_type = excluded.token_type,
+			expiry_timestamp = excluded.expiry_timestamp;
+	`, provider, tok.AccessToken, tok.RefreshToken, tok.TokenType, tok.Expiry.Unix())
+	return err
+}
+
+func LoadOAuthToken(db *sql.DB, provider string) (*oauth2.Token, error) {
+	row := db.QueryRow(`
+		SELECT access_token, refresh_token, token_type, expiry_timestamp
+		FROM oauth_tokens
+		WHERE provider=?
+	`, provider)
+	var (
+		accessToken, refreshToken, tokenType string
+		expiryTimestamp                      int64
+	)
+	if err := row.Scan(&accessToken, &refreshToken, &tokenType, &expiryTimestamp); err != nil {
+		return nil, err
+	}
+	return &oauth2.Token{
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
+		TokenType:    tokenType,
+		Expiry:       time.Unix(expiryTimestamp, 0),
+	}, nil
 }

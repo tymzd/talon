@@ -40,3 +40,14 @@ CREATE TABLE IF NOT EXISTS sets (
     FOREIGN KEY(exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_sets_exercise_id ON sets(exercise_id);
+
+-- oauth_tokens stores access tokens and refresh tokens. Both tokens live on the
+-- same one row.
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+    provider TEXT NOT NULL,
+    access_token TEXT NOT NULL,
+    refresh_token TEXT NOT NULL,
+    token_type TEXT NOT NULL,
+    expiry_timestamp INTEGER NOT NULL,
+    PRIMARY KEY (provider)
+);

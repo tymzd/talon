@@ -2,9 +2,13 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+	"golang.org/x/oauth2"
 	_ "modernc.org/sqlite"
 )
 
@@ -89,6 +93,53 @@ func TestUpsertWorkouts(t *testing.T) {
 	}
 	if err := db.QueryRow("SELECT COUNT(*) FROM sets").Scan(&count); err != nil || count != 8 {
 		t.Errorf("Expected 8 sets in DB, got %d", count)
+	}
+}
+
+func TestOAuthTokenSaveAndLoad(t *testing.T) {
+	db := setupTestDB(t)
+	defer db.Close()
+
+	// Create a new token, save it, and load it back.
+	want := &oauth2.Token{
+		AccessToken:  "access-token-1",
+		RefreshToken: "refresh-token-1",
+		TokenType:    "Bearer",
+		Expiry:       time.Now().Add(time.Hour).Truncate(time.Second),
+	}
+
+	if err := SaveOAuthToken(db, "google", want); err != nil {
+		t.Fatalf("SaveOAuthToken failed: %v", err)
+	}
+	got, err := LoadOAuthToken(db, "google")
+	if err != nil {
+		t.Fatalf("LoadOAuthToken failed: %v", err)
+	}
+	if diff := cmp.Diff(want, got, cmpopts.IgnoreUnexported(oauth2.Token{})); diff != "" {
+		t.Errorf("LoadOAuthToken mismatch (-want +got):\n%s", diff)
+	}
+
+	// Overwrite the existing token (simulating a refresh/rotation) and verify update.
+	updated := &oauth2.Token{
+		AccessToken:  "access-token-2",
+		RefreshToken: "refresh-token-2",
+		TokenType:    "Bearer",
+		Expiry:       time.Now().Add(2 * time.Hour).Truncate(time.Second),
+	}
+	if err := SaveOAuthToken(db, "google", updated); err != nil {
+		t.Fatalf("SaveOAuthToken (update) failed: %v", err)
+	}
+	got, err = LoadOAuthToken(db, "google")
+	if err != nil {
+		t.Fatalf("LoadOAuthToken after update failed: %v", err)
+	}
+	if diff := cmp.Diff(updated, got, cmpopts.IgnoreUnexported(oauth2.Token{})); diff != "" {
+		t.Errorf("LoadOAuthToken after update mismatch (-want +got):\n%s", diff)
+	}
+
+	// Loading a nonexistent provider should return sql.ErrNoRows.
+	if _, err := LoadOAuthToken(db, "nonexistent"); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("LoadOAuthToken(nonexistent) error = %v, want sql.ErrNoRows", err)
 	}
 }
 
